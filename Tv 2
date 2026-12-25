@@ -1,0 +1,214 @@
+package com.mytv.home;
+
+import android.app.Activity;
+import android.content.*;
+import android.content.pm.*;
+import android.graphics.*;
+import android.graphics.drawable.*;
+import android.os.Bundle;
+import android.view.*;
+import android.widget.*;
+import java.io.*;
+import java.util.*;
+
+public class MainActivity extends Activity {
+    private LinearLayout list;
+    private ImageView wall;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        FrameLayout root = new FrameLayout(this);
+        root.addView(new City(this));
+        wall = new ImageView(this);
+        wall.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        root.addView(wall);
+
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(dp(40), dp(24), dp(40), dp(16));
+
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextClock clock = new TextClock(this);
+        clock.setFormat12Hour("h:mm a  •  EEE, d MMM");
+        clock.setFormat24Hour("HH:mm  •  EEE, d MMM");
+        clock.setTextSize(24);
+        clock.setTextColor(Color.WHITE);
+        top.addView(clock, new LinearLayout.LayoutParams(0, -2, 1));
+
+        TextView photo = new TextView(this);
+        photo.setText("Apni photo lagao");
+        photo.setTextColor(Color.WHITE);
+        photo.setPadding(dp(18), dp(10), dp(18), dp(10));
+        glass(photo);
+        photo.setOnClickListener(v -> {
+            Intent i = new Intent(Intent.ACTION_GET_CONTENT).setType("image/*");
+            try {
+                startActivityForResult(i, 1);
+            } catch (Exception e) {
+                toast("Pehle TV mein file manager app daaliye");
+            }
+        });
+        top.addView(photo);
+        page.addView(top);
+
+        ScrollView scroll = new ScrollView(this);
+        list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(dp(8), dp(24), dp(8), dp(24));
+        list.setClipChildren(false);
+        list.setClipToPadding(false);
+        scroll.addView(list);
+        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        root.addView(page);
+        setContentView(root);
+        showWallpaper();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        loadApps();
+    }
+
+    @Override
+    public void onBackPressed() { }
+
+    private void loadApps() {
+        PackageManager pm = getPackageManager();
+        Map<String, ResolveInfo> apps = new LinkedHashMap<>();
+        String[] types = {Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER};
+        for (String type : types) {
+            Intent i = new Intent(Intent.ACTION_MAIN).addCategory(type);
+            for (ResolveInfo r : pm.queryIntentActivities(i, 0)) {
+                String pkg = r.activityInfo.packageName;
+                if (!pkg.equals(getPackageName()) && !apps.containsKey(pkg)) apps.put(pkg, r);
+            }
+        }
+        list.removeAllViews();
+        int width = (getResources().getDisplayMetrics().widthPixels - dp(96)) / 5;
+        LinearLayout row = null;
+        int n = 0;
+        for (ResolveInfo r : apps.values()) {
+            if (n++ % 5 == 0) {
+                row = new LinearLayout(this);
+                row.setClipChildren(false);
+                list.addView(row);
+            }
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setGravity(Gravity.CENTER);
+            card.setPadding(dp(8), dp(8), dp(8), dp(8));
+            glass(card);
+
+            ImageView icon = new ImageView(this);
+            Drawable art = r.activityInfo.loadBanner(pm);
+            icon.setImageDrawable(art != null ? art : r.loadIcon(pm));
+            card.addView(icon, new LinearLayout.LayoutParams(-1, dp(62)));
+
+            TextView name = new TextView(this);
+            name.setText(r.loadLabel(pm));
+            name.setTextColor(Color.WHITE);
+            name.setSingleLine(true);
+            name.setGravity(Gravity.CENTER);
+            card.addView(name);
+
+            ComponentName target = new ComponentName(
+                    r.activityInfo.packageName, r.activityInfo.name);
+            card.setOnClickListener(v -> {
+                try {
+                    startActivity(new Intent(Intent.ACTION_MAIN)
+                            .setComponent(target)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                } catch (Exception e) {
+                    toast("App nahi khul paayi");
+                }
+            });
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(width - dp(16), -2);
+            p.setMargins(dp(8), dp(10), dp(8), dp(10));
+            row.addView(card, p);
+            if (n == 1) card.requestFocus();
+        }
+    }
+
+    private void glass(View v) {
+        v.setFocusable(true);
+        v.setClickable(true);
+        v.setBackground(shape(false));
+        v.setOnFocusChangeListener((view, on) -> {
+            view.setBackground(shape(on));
+            view.animate().scaleX(on ? 1.12f : 1f).scaleY(on ? 1.12f : 1f).setDuration(150);
+            view.setElevation(on ? dp(12) : 0);
+        });
+    }
+
+    private GradientDrawable shape(boolean on) {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                on ? new int[]{0xCCE53950, 0xCC2563EB} : new int[]{0x40FFFFFF, 0x18FFFFFF});
+        g.setCornerRadius(dp(18));
+        g.setStroke(dp(on ? 2 : 1), on ? Color.WHITE : 0x55FFFFFF);
+        return g;
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        if (req != 1 || res != RESULT_OK || data == null) return;
+        try (InputStream in = getContentResolver().openInputStream(data.getData());
+             OutputStream out = openFileOutput("wall", MODE_PRIVATE)) {
+            byte[] buf = new byte[8192];
+            int len;
+            while ((len = in.read(buf)) > 0) out.write(buf, 0, len);
+        } catch (Exception e) {
+            toast("Photo nahi lag paayi");
+        }
+        showWallpaper();
+    }
+
+    private void showWallpaper() {
+        File f = new File(getFilesDir(), "wall");
+        if (!f.exists()) return;
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(f.getPath(), o);
+        o.inSampleSize = Math.max(1, o.outWidth / 1920);
+        o.inJustDecodeBounds = false;
+        wall.setImageBitmap(BitmapFactory.decodeFile(f.getPath(), o));
+        wall.setColorFilter(0x66000000, PorterDuff.Mode.SRC_ATOP);
+    }
+
+    private void toast(String s) {
+        Toast.makeText(this, s, Toast.LENGTH_LONG).show();
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    static class City extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        City(Context c) { super(c); }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight();
+            p.setShader(new LinearGradient(0, 0, 0, h,
+                    new int[]{0xFF050A24, 0xFF1B1F5E, 0xFF8E1B3A}, null, Shader.TileMode.CLAMP));
+            c.drawRect(0, 0, w, h, p);
+            p.setShader(null);
+            p.setColor(0xFFFFE9C7);
+            c.drawCircle(w * 0.82f, h * 0.24f, h * 0.1f, p);
+            Random r = new Random(7);
+            for (float x = 0; x < w; x += w / 18) {
+                float t = h * (0.5f + r.nextFloat() * 0.3f);
+                p.setColor(0xFF070914);
+                c.drawRect(x, t, x + w / 20, h, p);
+                p.setColor(r.nextBoolean() ? 0xFFFF4D6D : 0xFF4DA3FF);
+                for (float y = t + 12; y < h; y += h / 24) {
+                    if (r.nextInt(3) == 0) c.drawRect(x + 10, y, x + 20, y + 8, p);
+                }
+            }
+        }
+    }
+}
